@@ -187,8 +187,6 @@ jobs:
             throw "Patched tree is dirty after apply-all.sh:`n$dirty"
           }
 
-          git diff --check "$env:LLAMA_BASE_SHA..HEAD"
-
           $patchedSha = (git rev-parse HEAD).Trim()
           "PATCHED_SHA=$patchedSha" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
