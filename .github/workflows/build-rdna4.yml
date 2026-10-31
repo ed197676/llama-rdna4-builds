@@ -14,15 +14,15 @@ on:
       rocm_version:
         description: ROCm version
         required: true
-        default: 7.14.1
+        default: 10.1.0
         type: choice
         options:
           - 7.14.1
-          - 10.0.0
+          - 10.1.0
       boosts_release:
         description: Published stew675/llama-cpp-rdna-boosts release tag
         required: true
-        default: v16-84e76d8a2-r30
+        default: v15-6050b467c-r177
         type: string
 
 permissions:
@@ -212,7 +212,7 @@ jobs:
             Write-Host "Installing $rocmPackage from ROCm 7.14.1 multi-arch release index"
             python -m pip install --index-url 'https://repo.amd.com/rocm/whl-multi-arch/' $rocmPackage
           }
-          elseif ($env:ROCM_VERSION -eq '10.0.0') {
+          elseif ($env:ROCM_VERSION -eq '10.1.0') {
             $rocmPackage = "rocm[libraries,devel,device-$env:GPU_TARGET]==$env:ROCM_VERSION"
             Write-Host "Installing $rocmPackage from ROCm whl-next index"
             python -m pip install --index-url 'https://stable.repo.amd.com/rocm/whl-next/' $rocmPackage
