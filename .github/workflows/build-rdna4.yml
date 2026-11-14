@@ -22,7 +22,7 @@ on:
       boosts_release:
         description: Published stew675/llama-cpp-rdna-boosts release tag
         required: true
-        default: v15-6050b467c-r177
+        default: v17-a691b2345-r275
         type: string
 
 permissions:
