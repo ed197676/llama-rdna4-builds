@@ -14,15 +14,15 @@ on:
       rocm_version:
         description: ROCm version
         required: true
-        default: 10.1.0
+        default: '10.2.0'
         type: choice
         options:
-          - 7.14.1
-          - 10.1.0
+          - '7.14.1'
+          - '10.2.0'
       boosts_release:
         description: Published stew675/llama-cpp-rdna-boosts release tag
         required: true
-        default: v17-a691b2345-r275
+        default: v18-919794500-r383
         type: string
 
 permissions:
@@ -86,21 +86,22 @@ jobs:
           $base = [string]$manifest.base
           $baseTree = [string]$manifest.base_tree
           $expectedTree = [string]$manifest.tree
-          $nBlocks = [int]$manifest.n_blocks
+          # Older releases recorded the default count under n_blocks alone.
+          $nDefault = [int]($manifest.n_default ?? $manifest.n_blocks)
 
           if ([string]::IsNullOrWhiteSpace($base)) { throw 'release.json has no base SHA.' }
           if ([string]::IsNullOrWhiteSpace($expectedTree)) { throw 'release.json has no canonical tree.' }
-          if ($nBlocks -lt 1) { throw "Invalid n_blocks in release.json: $nBlocks" }
+          if ($nDefault -lt 1) { throw "Invalid default patch count in release.json: $nDefault" }
 
           $patchProperties = @($manifest.patches.PSObject.Properties | Sort-Object Name)
-          if ($patchProperties.Count -ne $nBlocks) {
-            throw "release.json says n_blocks=$nBlocks but records $($patchProperties.Count) patch hashes."
+          if ($patchProperties.Count -ne $nDefault) {
+            throw "release.json expects $nDefault default patches but records $($patchProperties.Count) patch hashes."
           }
 
           $patchDir = Join-Path $repo 'patches'
           $actualPatches = @(Get-ChildItem -Path $patchDir -Filter '*.patch' -File | Sort-Object Name)
-          if ($actualPatches.Count -ne $nBlocks) {
-            throw "Release checkout contains $($actualPatches.Count) patch files, expected $nBlocks."
+          if ($actualPatches.Count -ne $nDefault) {
+            throw "Release checkout contains $($actualPatches.Count) patch files, expected $nDefault."
           }
 
           foreach ($entry in $patchProperties) {
@@ -119,11 +120,11 @@ jobs:
           "LLAMA_BASE=$base" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "RELEASE_BASE_TREE=$baseTree" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "RELEASE_TREE=$expectedTree" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "RELEASE_N_BLOCKS=$nBlocks" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "RELEASE_N_DEFAULT=$nDefault" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
           Write-Host "Release:         $($manifest.release)"
           Write-Host "llama.cpp base:  $base"
-          Write-Host "Blocks:          $nBlocks"
+          Write-Host "Default patches: $nDefault"
           Write-Host "Canonical tree:  $expectedTree"
 
       - name: Checkout recorded llama.cpp base
@@ -161,6 +162,7 @@ jobs:
             throw "Git Bash not found at expected path: $bash"
           }
 
+          # The upstream script applies the default set unless opt-in flags are passed.
           $applyCommand = 'RDNA="$(cygpath -u "$1")"; LLAMA="$(cygpath -u "$2")"; bash "$RDNA/scripts/apply-all.sh" "$LLAMA" "$RDNA"'
           $applyOutput = @(& $bash -lc $applyCommand -- $boostsDir $llamaDir 2>&1)
           $applyExit = $LASTEXITCODE
@@ -173,8 +175,8 @@ jobs:
           Set-Location $llamaDir
 
           $applied = [int](git rev-list --count "$env:LLAMA_BASE_SHA..HEAD")
-          if ($applied -ne [int]$env:RELEASE_N_BLOCKS) {
-            throw "Applied commit count is $applied; release.json requires $env:RELEASE_N_BLOCKS."
+          if ($applied -ne [int]$env:RELEASE_N_DEFAULT) {
+            throw "Applied commit count is $applied; release.json requires $env:RELEASE_N_DEFAULT."
           }
 
           $tree = (git rev-parse 'HEAD^{tree}').Trim()
@@ -190,7 +192,7 @@ jobs:
           $patchedSha = (git rev-parse HEAD).Trim()
           "PATCHED_SHA=$patchedSha" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-          Write-Host "Applied blocks:          $applied"
+          Write-Host "Applied default patches: $applied"
           Write-Host "Patched llama.cpp HEAD:  $patchedSha"
           Write-Host "Patched canonical tree:  $tree"
 
@@ -205,19 +207,15 @@ jobs:
           & C:\TheRock\build\.venv\Scripts\Activate.ps1
           python -m pip install --upgrade pip
 
-          if ($env:ROCM_VERSION -eq '7.14.1') {
-            $rocmPackage = "rocm[libraries,devel,device-$env:GPU_TARGET]==$env:ROCM_VERSION"
-            Write-Host "Installing $rocmPackage from ROCm 7.14.1 multi-arch release index"
-            python -m pip install --index-url 'https://repo.amd.com/rocm/whl-multi-arch/' $rocmPackage
+          $rocmIndex = switch ($env:ROCM_VERSION) {
+            '7.14.1' { 'https://repo.amd.com/rocm/whl-multi-arch/' }
+            '10.2.0' { 'https://stable.repo.amd.com/rocm/whl-next/' }
+            default { throw "Unsupported ROCm version: $env:ROCM_VERSION" }
           }
-          elseif ($env:ROCM_VERSION -eq '10.1.0') {
-            $rocmPackage = "rocm[libraries,devel,device-$env:GPU_TARGET]==$env:ROCM_VERSION"
-            Write-Host "Installing $rocmPackage from ROCm whl-next index"
-            python -m pip install --index-url 'https://stable.repo.amd.com/rocm/whl-next/' $rocmPackage
-          }
-          else {
-            throw "Unsupported ROCm version: $env:ROCM_VERSION"
-          }
+
+          $rocmPackage = "rocm[libraries,devel,device-$env:GPU_TARGET]==$env:ROCM_VERSION"
+          Write-Host "Installing $rocmPackage from $rocmIndex"
+          python -m pip install --index-url $rocmIndex $rocmPackage
 
           rocm-sdk init
           if ($LASTEXITCODE -ne 0) {
@@ -448,7 +446,7 @@ jobs:
           ROCm SDK:          $env:ROCM_VERSION
           Boosts release:    $env:BOOSTS_RELEASE
           Boosts repo SHA:   $env:BOOSTS_SHA
-          Release blocks:    $env:RELEASE_N_BLOCKS
+          Default patches:   $env:RELEASE_N_DEFAULT
           llama.cpp base:    $env:LLAMA_BASE_SHA
           Canonical tree:    $env:RELEASE_TREE
           Patched HEAD:      $env:PATCHED_SHA
