@@ -22,7 +22,7 @@ on:
       boosts_release:
         description: Published stew675/llama-cpp-rdna-boosts release tag
         required: true
-        default: v18-919794500-r383
+        default: v18-81a22ceb7-r400
         type: string
 
 permissions:
@@ -541,5 +541,5 @@ jobs:
           name: ${{ env.PORTABLE_NAME }}
           path: artifacts/${{ env.PORTABLE_NAME }}/
           if-no-files-found: error
-          compression-level: 7
+          compression-level: 6
           retention-days: 7
